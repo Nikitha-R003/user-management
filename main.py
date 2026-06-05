@@ -6,7 +6,11 @@ from sqlalchemy.orm import Session
 from database import SessionLocal
 from schemas import UserCreate
 from models import User
-from schemas import UserCreate, UserUpdate
+from schemas import UserCreate, UserUpdate, LoginRequest
+from auth import hash_password
+from auth import verify_password, create_access_token
+from fastapi.security import OAuth2PasswordBearer
+from auth import verify_token, oauth2_scheme
 
 app = FastAPI()
 
@@ -24,10 +28,14 @@ def register_user(
     user: UserCreate,
     db: Session = Depends(get_db)
 ):
+    hashed_password = hash_password(
+    user.password
+    )
+
     new_user = User(
         username=user.username,
         email=user.email,
-        password=user.password
+        password=hashed_password
     )
 
     db.add(new_user)
@@ -90,6 +98,44 @@ def delete_user(
 
     return {
         "message": "User deleted successfully"
+    }
+
+@app.post("/login")
+def login(
+    login_data: LoginRequest,
+    db: Session = Depends(get_db)
+):
+    user = db.query(User).filter(
+        User.email == login_data.email
+    ).first()
+
+    if not user:
+        return {"message": "Invalid email or password"}
+
+    if not verify_password(
+        login_data.password,
+        user.password
+    ):
+        return {"message": "Invalid email or password"}
+
+    token = create_access_token(
+        {"sub": user.email}
+    )
+
+    return {
+        "access_token": token,
+        "token_type": "bearer"
+    }
+
+@app.get("/me")
+def get_current_user(
+    token: str = Depends(oauth2_scheme)
+):
+    email = verify_token(token)
+
+    return {
+        "email": email,
+        "message": "Authenticated user"
     }
 
 @app.get("/")
